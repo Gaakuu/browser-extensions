@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <title>自分に関係する PR</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <!-- 中身は HQ のホームが作る。この拡張機能は開くだけで、GitHub のトークンを持たない -->
+    <iframe id="frame" title="自分に関係する PR" hidden></iframe>
+    <div id="down" hidden>
+      <p><b>HQ のホームが動いていない</b></p>
+      <p>保管庫（headquarters）で次を動かしてから、もう一度読む。</p>
+      <code>python3 90-system/home/server.py</code>
+      <p><button type="button" id="retry">もう一度読む</button></p>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

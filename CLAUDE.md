@@ -35,6 +35,7 @@ cd extensions/tab-switcher && npx vitest run src/utils/fuzzyMatch.test.ts
 - `extensions/tab-switcher/` — メイン拡張機能（WXT + React）
 - `extensions/tab-manager/` — 固定タブをウィンドウ間でそろえる・見ていないタブを自動で閉じて残す（Arc の代わり。旧 tab-archive）
 - `extensions/copy-url/` — 今のタブの URL をコピーする（⌘⇧C を chrome://extensions/shortcuts で割り当てる。Chrome 本体のキーと重なるので自動では割り当たらない）
+- `extensions/pr-panel/` — HQ PR パネル。自分に関係する GitHub の PR を横のパネル（Side Panel）に出す。中身は保管庫（headquarters）のホームの `http://127.0.0.1:8787/prs` を iframe で開くだけで、GitHub のトークンを持たない
 - `extensions/sample/` — 最小構成のサンプル拡張機能
 - `packages/shared/` — Chrome ストレージユーティリティ（`getStorageItem`, `setStorageItem`）
 - `packages/ui/` — MUI ダーク/ライトテーマ、ThemeProvider、CssBaseline の再エクスポート

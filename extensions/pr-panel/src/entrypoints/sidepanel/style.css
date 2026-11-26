@@ -1,0 +1,45 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #f7f7f5;
+  color: #1b1c1e;
+  font:
+    14px / 1.6 -apple-system,
+    "Hiragino Sans",
+    "Noto Sans JP",
+    sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  html,
+  body {
+    background: #0b0c0e;
+    color: #ececee;
+  }
+}
+iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+#down {
+  padding: 16px;
+}
+code {
+  display: block;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(127, 127, 127, 0.12);
+  font-size: 12.5px;
+  word-break: break-all;
+}
+button {
+  font: inherit;
+  padding: 3px 12px;
+  border-radius: 6px;
+  border: 1px solid #a2a5aa;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
