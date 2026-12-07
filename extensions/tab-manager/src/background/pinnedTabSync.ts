@@ -9,6 +9,7 @@ import {
   shouldResetPinned,
 } from '../core/pinnedSync';
 import { loadSettings, saveSettings } from '../core/settings';
+import { debugLog } from './debugLog';
 import { deleteSlots, loadSlotMap, setSlots } from './slotMap';
 
 const SEEN_KEY = 'tabLastSeen';
@@ -122,6 +123,7 @@ export async function handlePinned(tab: chrome.tabs.Tab): Promise<void> {
     .reverse()
     .find((e) => e.slot)?.slot;
   const next = insertSlot(list, url, left);
+  await debugLog('pinned-new-slot', { windowId: tab.windowId, tabId: tab.id, url, listSize: next.length });
   await saveSettings({ ...settings, alwaysPinnedUrls: next });
   await setSlots([[tab.id, url]]);
 
@@ -278,4 +280,45 @@ export async function forgetLastSeen(tabId: number): Promise<void> {
   if (!(String(tabId) in seen)) return;
   delete seen[String(tabId)];
   await chrome.storage.session.set({ [SEEN_KEY]: seen });
+}
+
+const originOf = (url: string | undefined): string | undefined => {
+  try {
+    return url ? new URL(url).origin : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * ウィンドウの固定タブのうち、登録した固定タブと同じサイトで、どの登録にも当たらない余りを閉じる。
+ * 固定タブが二重・四重に増えてしまったときに1組へ戻し、増えてもすぐ戻るようにする。
+ * 左から順に登録へ当てるので、いちばん左の1つが残る。閉じた数を返す。
+ */
+export async function dedupePinnedTabs(windowId: number): Promise<number> {
+  const settings = await loadSettings();
+  if (!settings.syncPinnedTabs || settings.alwaysPinnedUrls.length === 0) return 0;
+  if (!(await isSyncWindow(windowId))) return 0;
+
+  const entries = await pinnedEntries(windowId, settings.alwaysPinnedUrls);
+  const assignedOrigins = new Set(
+    entries.filter((e) => e.slot).map((e) => originOf(e.slot)),
+  );
+  const extraIds = entries
+    .filter((e) => !e.slot && e.tab.id != null)
+    .filter((e) => assignedOrigins.has(originOf(e.tab.url || e.tab.pendingUrl)))
+    .map((e) => e.tab.id as number);
+  if (extraIds.length === 0) return 0;
+  await debugLog('dedupe-removed', { windowId, count: extraIds.length });
+  await deleteSlots(extraIds);
+  await chrome.tabs.remove(extraIds);
+  return extraIds.length;
+}
+
+/** すべての通常ウィンドウで dedupePinnedTabs を行う */
+export async function dedupePinnedTabsEverywhere(): Promise<void> {
+  const wins = await chrome.windows.getAll({ windowTypes: ['normal'] });
+  for (const win of wins) {
+    if (win.id != null) await dedupePinnedTabs(win.id);
+  }
 }

@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SETTINGS_KEY } from '../core/settings';
+import { forgetAttachedWindow, markAttachedWindow } from './attachedWindows';
 import { fillAlwaysPinnedTabs } from './fillAlwaysPinnedTabs';
 
 let storage: Record<string, unknown>;
 const query = vi.fn();
 const create = vi.fn();
+const remove = vi.fn();
 const getAllWindows = vi.fn();
 let session: Record<string, unknown>;
 const noWait = () => Promise.resolve();
@@ -18,6 +20,7 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue([{ id: 1, index: 0, pinned: false, url: 'chrome://newtab/' }]);
   create.mockReset().mockResolvedValue({});
+  remove.mockReset().mockResolvedValue(undefined);
   getAllWindows.mockReset().mockResolvedValue([{ id: 10, type: 'normal', incognito: false }]);
   session = {};
   vi.stubGlobal('chrome', {
@@ -37,7 +40,7 @@ beforeEach(() => {
       },
     },
     windows: { getAll: getAllWindows },
-    tabs: { query, create },
+    tabs: { query, create, remove },
   });
 });
 
@@ -117,5 +120,46 @@ describe('fillAlwaysPinnedTabs', () => {
 
     await expect(fillAlwaysPinnedTabs(win(), noWait)).resolves.toBe(0);
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it('タブをドラッグして新しいウィンドウに移したときは、固定タブを足さない', async () => {
+    // Chrome はウィンドウを作ってから、そこへドラッグしたタブを移す（tabs.onAttached）
+    await markAttachedWindow(10);
+    query.mockResolvedValue([{ id: 5, index: 0, pinned: false, url: 'https://example.com/' }]);
+
+    await expect(fillAlwaysPinnedTabs(win(), noWait)).resolves.toBe(0);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('ドラッグの途中のウィンドウが、別のウィンドウの上で離して閉じられても、固定タブを足さない', async () => {
+    // 閉じたウィンドウの query はエラーにならず空を返すことがある
+    query.mockResolvedValue([]);
+
+    await expect(fillAlwaysPinnedTabs(win(), noWait)).resolves.toBe(0);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('ドラッグで移したウィンドウを閉じたら記録を消し、同じ id の新しいウィンドウには足す', async () => {
+    await markAttachedWindow(10);
+    await forgetAttachedWindow(10);
+
+    await expect(fillAlwaysPinnedTabs(win(), noWait)).resolves.toBe(2);
+  });
+
+  it('足したあとに遅れて復元された固定タブがあれば、足した側の同じサイトのタブを閉じる', async () => {
+    create
+      .mockResolvedValueOnce({ id: 101 })
+      .mockResolvedValueOnce({ id: 102 });
+    query
+      .mockResolvedValueOnce([{ id: 1, index: 0, pinned: false, url: 'chrome://newtab/' }])
+      .mockResolvedValueOnce([
+        { id: 50, index: 0, pinned: true, url: 'https://mail/inbox' },
+        { id: 101, index: 1, pinned: true, url: 'https://mail/' },
+        { id: 102, index: 2, pinned: true, url: 'https://calendar/' },
+      ]);
+
+    await fillAlwaysPinnedTabs(win(), noWait);
+
+    expect(remove).toHaveBeenCalledWith([101]);
   });
 });

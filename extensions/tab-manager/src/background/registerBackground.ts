@@ -2,8 +2,11 @@ import { loadArchive } from '../core/ArchiveStore';
 import { escapeOmniboxText, searchArchive } from '../core/searchArchive';
 import type { BackgroundMessage } from '../types';
 import { archiveIdleTabs } from './archiveIdleTabs';
+import { forgetAttachedWindow, markAttachedWindow } from './attachedWindows';
+import { debugLog } from './debugLog';
 import { fillAlwaysPinnedTabs } from './fillAlwaysPinnedTabs';
 import {
+  dedupePinnedTabsEverywhere,
   enqueue,
   forgetLastSeen,
   handleActivated,
@@ -32,10 +35,26 @@ export function registerBackground(): void {
   const seed = () => void enqueue(async () => void (await seedPinnedList()));
   chrome.runtime.onInstalled.addListener(seed);
   chrome.runtime.onStartup.addListener(seed);
+  // 固定タブが重なって増えていたら1組に戻す。起動の少し後（復元が終わるころ）と、見回りのたび
+  const dedupe = () => void enqueue(dedupePinnedTabsEverywhere);
+  chrome.runtime.onStartup.addListener(() => {
+    void debugLog('startup');
+    setTimeout(dedupe, 5000);
+  });
 
   // 新しいウィンドウにも、設定した固定タブを出す
   chrome.windows.onCreated.addListener((win) => {
+    void debugLog('window-created', { windowId: win.id, type: win.type, incognito: win.incognito });
     void enqueue(async () => void (await fillAlwaysPinnedTabs(win)));
+  });
+  // タブをドラッグして外へ出したウィンドウを覚える（そこには固定タブを足さない）。
+  // 新しいウィンドウの処理は列の中で少し待ってから見るので、ここは列に入れずにすぐ記録する
+  chrome.tabs.onAttached.addListener((tabId, { newWindowId }) => {
+    void debugLog('tab-attached', { tabId, windowId: newWindowId });
+    void markAttachedWindow(newWindowId);
+  });
+  chrome.windows.onRemoved.addListener((windowId) => {
+    void forgetAttachedWindow(windowId);
   });
 
   // 固定タブをウィンドウ間でそろえる（設定でオフにできる）
@@ -63,7 +82,10 @@ export function registerBackground(): void {
   });
 
   chrome.alarms.onAlarm.addListener((alarm) => {
-    if (alarm.name === ALARM_NAME) void archiveIdleTabs();
+    if (alarm.name === ALARM_NAME) {
+      void archiveIdleTabs();
+      dedupe();
+    }
   });
 
   chrome.runtime.onMessage.addListener((message: BackgroundMessage, _sender, sendResponse) => {

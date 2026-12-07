@@ -1,7 +1,9 @@
 import { urlsToPin } from '../core/alwaysPinned';
 import { loadSettings } from '../core/settings';
-import { seedPinnedList } from './pinnedTabSync';
-import { setSlots } from './slotMap';
+import { dedupePinnedTabs, seedPinnedList } from './pinnedTabSync';
+import { wasAttachedWindow } from './attachedWindows';
+import { debugLog } from './debugLog';
+import { deleteSlots, setSlots } from './slotMap';
 
 /**
  * ウィンドウが開いた直後はタブがまだそろっていない（起動時の復元など）ので、少し待ってから見る。
@@ -26,11 +28,26 @@ export async function fillAlwaysPinnedTabs(
   } catch {
     return 0; // 待っている間にウィンドウが閉じられた
   }
+  // 閉じられたウィンドウでは query がエラーにならず空を返すことがある。ふつうに開いたウィンドウには
+  // 必ず1つはタブがあるので、空なら何もしない
+  if (tabs.length === 0) return 0;
+  // タブをドラッグして外へ出したウィンドウには足さない（ドラッグのたびに固定タブが1組ずつ増えるため）
+  if (await wasAttachedWindow(win.id)) {
+    await debugLog('fill-skipped-attached', { windowId: win.id, tabsInWindow: tabs.length });
+    return 0;
+  }
   // 一覧が空なら、ほかのウィンドウで今開いている固定タブを使う
   const alwaysPinnedUrls = await seedPinnedList(win.id);
   if (alwaysPinnedUrls.length === 0) return 0;
 
   const urls = urlsToPin(alwaysPinnedUrls, tabs);
+  await debugLog('fill', {
+    windowId: win.id,
+    tabsInWindow: tabs.length,
+    pinnedInWindow: tabs.filter((t) => t.pinned).length,
+    opening: urls.length,
+  });
+  const createdIds: number[] = [];
   for (const url of urls) {
     // 固定タブは左端の固定タブの並びの後ろに入るので、順に作れば設定の並びになる
     const created = await chrome.tabs.create({
@@ -40,7 +57,52 @@ export async function fillAlwaysPinnedTabs(
       active: false,
     });
     // どの slot のタブかを覚えておく（固定を外したときに、ほかのウィンドウからも閉じるため）
-    if (created?.id != null) await setSlots([[created.id, url]]);
+    if (created?.id != null) {
+      createdIds.push(created.id);
+      await setSlots([[created.id, url]]);
+    }
   }
+  if (createdIds.length > 0) await removeLateRestoredDuplicates(win.id, createdIds, wait);
+  await dedupePinnedTabs(win.id);
   return urls.length;
+}
+
+const originOf = (url: string | undefined): string | undefined => {
+  try {
+    return url ? new URL(url).origin : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Chrome の起動時は、前回の固定タブの復元が最初の待ち時間より遅れることがある。
+ * その場合、足した固定タブと復元された固定タブが二重になるので、もう一度待ってから、
+ * 復元されたものと同じサイトの足したタブを閉じる。
+ */
+async function removeLateRestoredDuplicates(
+  windowId: number,
+  createdIds: number[],
+  wait: () => Promise<void>,
+): Promise<void> {
+  await wait();
+  let tabs: chrome.tabs.Tab[];
+  try {
+    tabs = await chrome.tabs.query({ windowId, pinned: true });
+  } catch {
+    return;
+  }
+  const restoredOrigins = new Set(
+    tabs
+      .filter((tab) => tab.id != null && !createdIds.includes(tab.id))
+      .map((tab) => originOf(tab.url || tab.pendingUrl)),
+  );
+  const duplicateIds = tabs
+    .filter((tab) => tab.id != null && createdIds.includes(tab.id))
+    .filter((tab) => restoredOrigins.has(originOf(tab.url || tab.pendingUrl)))
+    .map((tab) => tab.id as number);
+  if (duplicateIds.length === 0) return;
+  await debugLog('fill-removed-late-duplicates', { windowId, count: duplicateIds.length });
+  await deleteSlots(duplicateIds);
+  await chrome.tabs.remove(duplicateIds);
 }
