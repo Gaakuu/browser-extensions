@@ -33,6 +33,8 @@ const windows = [
   { id: 1, type: 'normal', incognito: false },
   { id: 2, type: 'normal', incognito: false },
   { id: 3, type: 'normal', incognito: true },
+  // Meet の小窓（常に手前に出る。type は normal で届くことがある）
+  { id: 5, type: 'normal', incognito: false, alwaysOnTop: true },
 ];
 
 function reindex(windowId: number) {
@@ -152,6 +154,7 @@ describe('handlePinned', () => {
     expect(settings().alwaysPinnedUrls).toEqual([MAIL, JIRA, CAL]);
     expect(pinnedUrls(2)).toEqual([MAIL, JIRA, CAL]);
     expect(pinnedUrls(3)).toEqual([]);
+    expect(pinnedUrls(5)).toEqual([]);
   });
 
   it('二度呼ばれても増えない', async () => {
