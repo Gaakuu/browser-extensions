@@ -11,6 +11,7 @@ import {
 import { loadSettings, saveSettings } from '../core/settings';
 import { debugLog } from './debugLog';
 import { deleteSlots, loadSlotMap, setSlots } from './slotMap';
+import { isSyncTarget } from './syncWindow';
 
 const SEEN_KEY = 'tabLastSeen';
 const ACTIVE_KEY = 'activeTabByWindow';
@@ -37,8 +38,7 @@ export function enqueue(task: () => Promise<void>): Promise<void> {
 
 async function isSyncWindow(windowId: number): Promise<boolean> {
   try {
-    const win = await chrome.windows.get(windowId);
-    return win.type === 'normal' && !win.incognito;
+    return isSyncTarget(await chrome.windows.get(windowId));
   } catch {
     return false;
   }
@@ -46,7 +46,7 @@ async function isSyncWindow(windowId: number): Promise<boolean> {
 
 async function otherWindows(windowId: number): Promise<chrome.windows.Window[]> {
   const wins = await chrome.windows.getAll({ windowTypes: ['normal'] });
-  return wins.filter((w) => w.id != null && w.id !== windowId && !w.incognito);
+  return wins.filter((w) => w.id != null && w.id !== windowId && isSyncTarget(w));
 }
 
 /** ウィンドウの固定タブと slot の対応。新しく当てたものは表に書き足す */
@@ -79,7 +79,7 @@ export async function seedPinnedList(excludeWindowId?: number): Promise<string[]
     return settings.alwaysPinnedUrls;
   }
   const wins = (await chrome.windows.getAll({ windowTypes: ['normal'] })).filter(
-    (w) => w.id != null && w.id !== excludeWindowId && !w.incognito,
+    (w) => w.id != null && w.id !== excludeWindowId && isSyncTarget(w),
   );
   let best: chrome.tabs.Tab[] = [];
   for (const win of wins) {
@@ -123,7 +123,12 @@ export async function handlePinned(tab: chrome.tabs.Tab): Promise<void> {
     .reverse()
     .find((e) => e.slot)?.slot;
   const next = insertSlot(list, url, left);
-  await debugLog('pinned-new-slot', { windowId: tab.windowId, tabId: tab.id, url, listSize: next.length });
+  await debugLog('pinned-new-slot', {
+    windowId: tab.windowId,
+    tabId: tab.id,
+    url,
+    listSize: next.length,
+  });
   await saveSettings({ ...settings, alwaysPinnedUrls: next });
   await setSlots([[tab.id, url]]);
 
@@ -301,9 +306,7 @@ export async function dedupePinnedTabs(windowId: number): Promise<number> {
   if (!(await isSyncWindow(windowId))) return 0;
 
   const entries = await pinnedEntries(windowId, settings.alwaysPinnedUrls);
-  const assignedOrigins = new Set(
-    entries.filter((e) => e.slot).map((e) => originOf(e.slot)),
-  );
+  const assignedOrigins = new Set(entries.filter((e) => e.slot).map((e) => originOf(e.slot)));
   const extraIds = entries
     .filter((e) => !e.slot && e.tab.id != null)
     .filter((e) => assignedOrigins.has(originOf(e.tab.url || e.tab.pendingUrl)))

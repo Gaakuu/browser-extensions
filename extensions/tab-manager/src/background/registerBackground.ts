@@ -44,7 +44,12 @@ export function registerBackground(): void {
 
   // 新しいウィンドウにも、設定した固定タブを出す
   chrome.windows.onCreated.addListener((win) => {
-    void debugLog('window-created', { windowId: win.id, type: win.type, incognito: win.incognito });
+    void debugLog('window-created', {
+      windowId: win.id,
+      type: win.type,
+      incognito: win.incognito,
+      alwaysOnTop: win.alwaysOnTop,
+    });
     void enqueue(async () => void (await fillAlwaysPinnedTabs(win)));
   });
   // タブをドラッグして外へ出したウィンドウを覚える（そこには固定タブを足さない）。

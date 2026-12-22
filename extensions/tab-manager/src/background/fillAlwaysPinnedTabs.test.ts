@@ -8,6 +8,7 @@ const query = vi.fn();
 const create = vi.fn();
 const remove = vi.fn();
 const getAllWindows = vi.fn();
+const getWindow = vi.fn();
 let session: Record<string, unknown>;
 const noWait = () => Promise.resolve();
 
@@ -22,6 +23,9 @@ beforeEach(() => {
   create.mockReset().mockResolvedValue({});
   remove.mockReset().mockResolvedValue(undefined);
   getAllWindows.mockReset().mockResolvedValue([{ id: 10, type: 'normal', incognito: false }]);
+  getWindow
+    .mockReset()
+    .mockImplementation(async (id: number) => ({ id, type: 'normal', incognito: false }));
   session = {};
   vi.stubGlobal('chrome', {
     storage: {
@@ -39,7 +43,7 @@ beforeEach(() => {
         },
       },
     },
-    windows: { getAll: getAllWindows },
+    windows: { getAll: getAllWindows, get: getWindow },
     tabs: { query, create, remove },
   });
 });
@@ -147,9 +151,7 @@ describe('fillAlwaysPinnedTabs', () => {
   });
 
   it('足したあとに遅れて復元された固定タブがあれば、足した側の同じサイトのタブを閉じる', async () => {
-    create
-      .mockResolvedValueOnce({ id: 101 })
-      .mockResolvedValueOnce({ id: 102 });
+    create.mockResolvedValueOnce({ id: 101 }).mockResolvedValueOnce({ id: 102 });
     query
       .mockResolvedValueOnce([{ id: 1, index: 0, pinned: false, url: 'chrome://newtab/' }])
       .mockResolvedValueOnce([
@@ -161,5 +163,26 @@ describe('fillAlwaysPinnedTabs', () => {
     await fillAlwaysPinnedTabs(win(), noWait);
 
     expect(remove).toHaveBeenCalledWith([101]);
+  });
+
+  it('Meet の小窓のような常に手前のウィンドウには開かない', async () => {
+    await expect(fillAlwaysPinnedTabs(win({ alwaysOnTop: true }), noWait)).resolves.toBe(0);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('開いた直後は分からなくても、待ったあとに常に手前と分かれば開かない', async () => {
+    getWindow.mockResolvedValue({ id: 10, type: 'normal', incognito: false, alwaysOnTop: true });
+
+    await expect(fillAlwaysPinnedTabs(win(), noWait)).resolves.toBe(0);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('タブが別のウィンドウに開いてしまったら、それを閉じて終える', async () => {
+    // タブを置けないウィンドウへ作ると、Chrome は別のウィンドウに開く
+    create.mockResolvedValue({ id: 201, windowId: 99 });
+
+    await expect(fillAlwaysPinnedTabs(win(), noWait)).resolves.toBe(0);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(remove).toHaveBeenCalledWith(201);
   });
 });
