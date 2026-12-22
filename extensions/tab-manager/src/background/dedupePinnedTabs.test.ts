@@ -51,7 +51,10 @@ describe('dedupePinnedTabs', () => {
   });
 
   it('二重になっていなければ何も閉じない', async () => {
-    query.mockResolvedValue([tab(1, 0, 'https://mail.example/'), tab(2, 1, 'https://cal.example/')]);
+    query.mockResolvedValue([
+      tab(1, 0, 'https://mail.example/'),
+      tab(2, 1, 'https://cal.example/'),
+    ]);
 
     await expect(dedupePinnedTabs(10)).resolves.toBe(0);
     expect(remove).not.toHaveBeenCalled();
